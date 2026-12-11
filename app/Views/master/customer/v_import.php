@@ -31,107 +31,132 @@
 </form>
 <script>
     function downloadTemplate() {
-        var url = '<?= base_url('public/downloadable/Template Customer.xlsx') ?>';
-        window.location.href = url;
+        const workbook = XLSX.utils.book_new();
+        const worksheet = XLSX.utils.aoa_to_sheet([
+            ['Customer Name', 'Address', 'Telephone', 'Email', 'Photo Path (optional)']
+        ]);
+        XLSX.utils.book_append_sheet(workbook, worksheet, 'Customers');
+        XLSX.writeFile(workbook, 'Template Customer.xlsx');
     }
 
-    async function getFiles(e) {
-        //untuk ambil file dari input
-        e = e || window.event;
-        let file = e.target.files[0];
-        //membaca file excell ke memory
-        let data = await file.arrayBuffer();
-        let wb = XLSX.read(data);
-        // mengambil sheet pertama/A1
-        let ws = wb.Sheets[wb.SheetNames[0]];
-        //untuk mencari  baris terakhir excell
-        let last_key = Object.keys(ws)
-        last_key.shift();
-        last_key.pop();
-        last_key = last_key.filter(key => key !== '!margins');
-        //Ambil cell terakhir "D12" dan diambil angkanya saja 12
-        let getlen = last_key[last_key.length - 1];
-        getlen = getlen.replace(/[^0-9\.]/g, '');
-        // untuk setup variable yang digunakan untuk ngebatch
-        let arr = [];
-        let offset = 500;
-        let keys = 0;
-        //untuk set progress data di ui
-        $("#alltotals").text(formatRupiah(getlen - 1));
-        //loop semua baris excell
-        for (let o = 1; o <= getlen * 1; o++) {
-            //dengan skip header karena tidak digunakan di back end
-            if (o === 1) continue;
-            if (ws['A' + o] && ws['A' + o].v !== undefined) {
-                keys++;
-                //untuk diambil dari kolom a-d
-                arr.push([
-                    (ws['A' + o] && ws['A' + o].v !== undefined) ? ws['A' + o]['v'] : '',
-                    (ws['B' + o] && ws['B' + o].v !== undefined) ? ws['B' + o]['v'] : '',
-                    (ws['C' + o] && ws['C' + o].v !== undefined) ? ws['C' + o]['v'] : '',
-                    (ws['D' + o] && ws['D' + o].v !== undefined) ? ws['D' + o]['v'] : '',
-                ]);
-            }
-            //jika data sudah 500 data/ yang di setup di variable batch maka dikirim ke server ke function sendData
-            if (keys == offset) {
-                keys = 0;
-                sendData(arr);
-                arr = [];
+    async function importFile(file) {
+        const workbook = XLSX.read(await file.arrayBuffer());
+        const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+        const sheetRows = XLSX.utils.sheet_to_json(worksheet, {
+            header: 1,
+            raw: true,
+            defval: ''
+        });
+
+        if (sheetRows.length < 2) {
+            throw new Error('The selected spreadsheet has no customer rows.');
+        }
+
+        const headerAliases = {
+            customerName: ['customername', 'name', 'nama'],
+            address: ['address', 'alamat'],
+            phone: ['telephone', 'phone', 'telepon', 'telp', 'phonenumber', 'mobilenumber'],
+            email: ['email', 'emailaddress'],
+            photoPath: ['foto', 'photo', 'photopath', 'filepath', 'image', 'imagepath']
+        };
+        let headerRowIndex = -1;
+        let columnIndexes = null;
+
+        for (let rowIndex = 0; rowIndex < Math.min(sheetRows.length, 10); rowIndex++) {
+            const headers = sheetRows[rowIndex].map(value =>
+                String(value).trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+            );
+            const indexes = Object.keys(headerAliases).map(key =>
+                headers.findIndex(header => headerAliases[key].indexOf(header) !== -1)
+            );
+            if (indexes.slice(0, 4).every(index => index !== -1)) {
+                headerRowIndex = rowIndex;
+                columnIndexes = indexes;
+                break;
             }
         }
-        //kirim sisa datanya t disini digunakan untuk menentukan batch terakhir
-        sendData(arr, 't');
+
+        if (headerRowIndex === -1) {
+            headerRowIndex = 0;
+            columnIndexes = [0, 1, 2, 3, -1];
+        }
+
+        const rows = sheetRows.slice(headerRowIndex + 1).map((row, offset) => {
+            const values = columnIndexes.map(index =>
+                index < 0 || row[index] === undefined ? '' : row[index]
+            );
+            return [...values, headerRowIndex + offset + 2];
+        }).filter(row => row.slice(0, 4).some(value => String(value).trim() !== ''));
+
+        if (rows.length === 0) {
+            throw new Error('The selected spreadsheet has no customer rows.');
+        }
+
+        $('#alltotals').text(formatRupiah(rows.length));
+        const skippedRows = [];
+        for (let offset = 0; offset < rows.length; offset += 500) {
+            const result = await sendData(rows.slice(offset, offset + 500));
+            skippedRows.push(...(result.skippedRows || []));
+            $('#totalsent').text(formatRupiah(Math.min(offset + 500, rows.length)));
+        }
+
+        if (skippedRows.length > 0) {
+            const details = skippedRows.map(item =>
+                `Row ${item.row || '?'}: ${item.reason}`
+            ).join(' ');
+            showNotif('error', `${skippedRows.length} customer row(s) skipped. ${details}`);
+        } else {
+            showNotif('success', 'Customer import completed.');
+        }
+        setTimeout(() => {
+            close_modal('modaldetail');
+            tbl.ajax.reload();
+        }, 250);
     }
 
     $(document).ready(function() {
         $("#importexcel").on('submit', function(e) {
             e.preventDefault();
-            $(".button-import").attr('disabled', 'disabled');
-            $("#excelfile").attr('onchange', 'getFiles(event)');
-            $("#btn-close-modaldetail").addClass('hiding')
-            $("#excelfile").trigger('change');
+            const file = $('#excelfile')[0].files[0];
+            if (!file) {
+                showNotif('error', 'Select an Excel file to import.');
+                return;
+            }
+
+            $(".button-import").prop('disabled', true);
+            $("#btn-close-modaldetail").addClass('hiding');
             $("#loading-alltrans").removeClass('hiding');
-            $('#excelfile').attr('disabled', 'disabled')
+            $('#excelfile').prop('disabled', true);
+
+            importFile(file).catch(function(error) {
+                showNotif('error', error.message || 'Customer import failed.');
+                $(".button-import").prop('disabled', false);
+                $("#btn-close-modaldetail").removeClass('hiding');
+                $("#loading-alltrans").addClass('hiding');
+                $('#excelfile').prop('disabled', false);
+            });
             return false;
         })
     })
 
-    undfhproduct = 0
-
-    async function sendData(arr, isfinish = 'f') {
-        //untuk delay
-        await sleep(2000);
-        //update progress jumlah data yang dikiirm
-        let textproses = $("#totalsent").text();
-        $("#totalsent").text(formatRupiah(exp_number(textproses) + arr.length));
-        // untuk mengirim data ke back end
-        $.ajax({
+    function sendData(arr) {
+        return $.ajax({
             url: '<?= base_url('customer/importExcel') ?>',
             type: 'post',
             dataType: 'json',
             data: {
                 datas: JSON.stringify(arr),
                 <?= csrf_token() ?>: decrypter($("#csrf_token").val())
-            },
-            async: false,
-            success: function(res) {
-                $('#excelfile').removeAttr('disabled');
-                $("#csrf_token").val(encrypter(res.csrfToken));
-                undfhproduct += res.undfhproduct
-                //jika batch terakhir sudah selesai maka kirim notif
-                if (isfinish == 't') {
-                    showNotif("success", "Data updated successfully");
-                    if (undfhproduct >= 1) {
-                        showNotif("error", `${undfhproduct} customer dilewatkan`);
-                    }
-                    setTimeout(() => {
-                        close_modal('modaldetail');
-                        tbl.ajax.reload();
-                    }, 250);
-                }
-                $(".button-import").removeAttr('disabled')
-                $("#btn-close-modaldetail").removeClass('hiding')
             }
-        })
+        }).then(function(res) {
+            if (!res || res.sukses != '1') {
+                throw new Error((res && res.pesan) || 'Customer import failed.');
+            }
+
+            if (res.csrfToken) {
+                $("#csrf_token").val(encrypter(res.csrfToken));
+            }
+            return res;
+        });
     }
 </script>

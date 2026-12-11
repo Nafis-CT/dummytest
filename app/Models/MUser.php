@@ -38,7 +38,7 @@ class MUser extends Model
 
     public function getOne($id)
     {
-        return $this->builder->where("id", $id)->get()->getRowArray();
+        return $this->builder->where("userid", $id)->get()->getRowArray();
     }
 
     public function store($data)

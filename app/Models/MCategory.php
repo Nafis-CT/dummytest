@@ -44,6 +44,14 @@ class MCategory extends Model
         return $this->builder->where("id", $categoryid)->get()->getRowArray();
     }
 
+    public function getAll()
+    {
+        return $this->builder
+            ->orderBy('ct.categoryname', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
+
     public function store($data)
     {
         return $this->builder->insert($data);

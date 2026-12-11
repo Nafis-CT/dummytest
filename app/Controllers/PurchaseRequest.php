@@ -88,6 +88,7 @@ class PurchaseRequest extends BaseController
             $header = [];
             $detail = [];
             $form_type = 'add';
+            $generatedTranscode = $this->mHeader->generateTranscode('PR', date('Y'));
 
             if (!empty($id)) {
                 $id = decrypting($id);
@@ -108,7 +109,8 @@ class PurchaseRequest extends BaseController
             $viewContent = view('master/purchase_request/v_form', [
                 'form_type' => $form_type,
                 'header' => $header,
-                'detail' => $detail
+                'detail' => $detail,
+                'generatedTranscode' => $generatedTranscode
             ]);
 
             echo json_encode([
@@ -156,6 +158,26 @@ class PurchaseRequest extends BaseController
                 throw new Exception('Supplier wajib dipilih');
             }
 
+            if ($type === 'add') {
+                $year = substr($transdate, 0, 4);
+                $latest = $this->mHeader->getLatestTranscode('PR', $year);
+                if ($latest) {
+                    $latestParts = explode('-', $latest);
+                    $nextNumber = intval(end($latestParts)) + 1;
+                } else {
+                    $nextNumber = 1;
+                }
+                for ($attempt = 0; $attempt < 5; $attempt++) {
+                    $transcode = sprintf('PR-%s-%04d', $year, $nextNumber + $attempt);
+                    $exists = $this->db->table('trpurchaserequesthd')
+                        ->where('transcode', $transcode)
+                        ->countAllResults();
+                    if ($exists === 0) {
+                        break;
+                    }
+                }
+            }
+
             // Check duplicate transcode
             $checkBuilder = $this->db->table('trpurchaserequesthd')->where('transcode', $transcode);
             if ($type === 'update') {
@@ -177,6 +199,8 @@ class PurchaseRequest extends BaseController
                 // Insert mode
                 $headerData['createdby'] = getSession('userid');
                 $headerData['createddate'] = date('Y-m-d H:i:s');
+                $headerData['updatedby'] = getSession('userid');
+                $headerData['updateddate'] = date('Y-m-d H:i:s');
                 $headerData['isactive'] = true;
                 
                 $headerId = $this->mHeader->store($headerData);
@@ -199,6 +223,8 @@ class PurchaseRequest extends BaseController
                             'qty' => (float) $row['qty'],
                             'createdby' => getSession('userid'),
                             'createddate' => date('Y-m-d H:i:s'),
+                            'updatedby' => getSession('userid'),
+                            'updateddate' => date('Y-m-d H:i:s'),
                             'isactive' => true
                         ];
                     }
@@ -464,6 +490,8 @@ class PurchaseRequest extends BaseController
                     'qty' => (float) $qty,
                     'createdby' => getSession('userid'),
                     'createddate' => date('Y-m-d H:i:s'),
+                    'updatedby' => getSession('userid'),
+                    'updateddate' => date('Y-m-d H:i:s'),
                     'isactive' => true
                 ];
 

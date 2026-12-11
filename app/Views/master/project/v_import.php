@@ -31,107 +31,170 @@
 </form>
 <script>
     function downloadTemplate() {
-        var url = '<?= base_url('public/downloadable/Template Project.xlsx') ?>';
-        window.location.href = url;
+        const workbook = XLSX.utils.book_new();
+        const worksheet = XLSX.utils.aoa_to_sheet([
+            ['Project Name', 'Description', 'Start Date', 'End Date', 'File Path (optional)']
+        ]);
+        XLSX.utils.book_append_sheet(workbook, worksheet, 'Projects');
+        XLSX.writeFile(workbook, 'Template Project.xlsx');
     }
 
-    async function getFiles(e) {
-        //untuk ambil file dari input
-        e = e || window.event;
-        let file = e.target.files[0];
-        //membaca file excell ke memory
-        let data = await file.arrayBuffer();
-        let wb = XLSX.read(data);
-        // mengambil sheet pertama/A1
-        let ws = wb.Sheets[wb.SheetNames[0]];
-        //untuk mencari  baris terakhir excell
-        let last_key = Object.keys(ws)
-        last_key.shift();
-        last_key.pop();
-        last_key = last_key.filter(key => key !== '!margins');
-        //Ambil cell terakhir "D12" dan diambil angkanya saja 12
-        let getlen = last_key[last_key.length - 1];
-        getlen = getlen.replace(/[^0-9\.]/g, '');
-        // untuk setup variable yang digunakan untuk ngebatch
-        let arr = [];
-        let offset = 500;
-        let keys = 0;
-        //untuk set progress data di ui
-        $("#alltotals").text(formatRupiah(getlen - 1));
-        //loop semua baris excell
-        for (let o = 1; o <= getlen * 1; o++) {
-            //dengan skip header karena tidak digunakan di back end
-            if (o === 1) continue;
-            if (ws['A' + o] && ws['A' + o].v !== undefined) {
-                keys++;
-                //untuk diambil dari kolom a-d
-                arr.push([
-                    (ws['A' + o] && ws['A' + o].v !== undefined) ? ws['A' + o]['v'] : '',
-                    (ws['B' + o] && ws['B' + o].v !== undefined) ? ws['B' + o]['v'] : '',
-                    (ws['C' + o] && ws['C' + o].v !== undefined) ? ws['C' + o]['v'] : '',
-                    (ws['D' + o] && ws['D' + o].v !== undefined) ? ws['D' + o]['v'] : '',
-                ]);
+    function normalizeProjectDate(value) {
+        if (typeof value === 'number') {
+            const date = XLSX.SSF.parse_date_code(value);
+            if (!date) return '';
+            return `${date.y}-${String(date.m).padStart(2, '0')}-${String(date.d).padStart(2, '0')}`;
+        }
+
+        if (value instanceof Date && !Number.isNaN(value.getTime())) {
+            return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+        }
+
+        const text = String(value || '').trim();
+        let match = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+        if (match) {
+            return `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
+        }
+
+        match = text.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+        if (match) {
+            let day = Number(match[1]);
+            let month = Number(match[2]);
+            if (day <= 12 && month > 12) {
+                [day, month] = [month, day];
             }
-            //jika data sudah 500 data/ yang di setup di variable batch maka dikirim ke server ke function sendData
-            if (keys == offset) {
-                keys = 0;
-                sendData(arr);
-                arr = [];
+            return `${match[3]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        }
+
+        return '';
+    }
+
+    async function importFile(file) {
+        const workbook = XLSX.read(await file.arrayBuffer(), { cellDates: true });
+        const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+        const sheetRows = XLSX.utils.sheet_to_json(worksheet, {
+            header: 1,
+            raw: true,
+            defval: ''
+        });
+
+        if (sheetRows.length < 2) {
+            throw new Error('The selected spreadsheet has no project rows.');
+        }
+
+        const headerAliases = {
+            name: ['projectname', 'project', 'name'],
+            description: ['description', 'projectdescription'],
+            startDate: ['startdate', 'projectstartdate', 'start'],
+            endDate: ['enddate', 'projectenddate', 'end'],
+            filepath: ['filepath', 'file', 'image', 'imagepath']
+        };
+        let headerRowIndex = -1;
+        let columnIndexes = null;
+
+        for (let rowIndex = 0; rowIndex < Math.min(sheetRows.length, 10); rowIndex++) {
+            const headers = sheetRows[rowIndex].map(value =>
+                String(value).trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+            );
+            const indexes = Object.keys(headerAliases).map(key =>
+                headers.findIndex(header => headerAliases[key].indexOf(header) !== -1)
+            );
+            if (indexes.slice(0, 4).every(index => index !== -1)) {
+                headerRowIndex = rowIndex;
+                columnIndexes = indexes;
+                break;
             }
         }
-        //kirim sisa datanya t disini digunakan untuk menentukan batch terakhir
-        sendData(arr, 't');
+
+        if (headerRowIndex === -1) {
+            headerRowIndex = 0;
+            columnIndexes = [0, 1, 2, 3, -1];
+        }
+
+        const rows = sheetRows.slice(headerRowIndex + 1).map((row, offset) => {
+            const values = columnIndexes.map(index =>
+                index < 0 || row[index] === undefined ? '' : row[index]
+            );
+            return [
+                values[0],
+                values[1],
+                normalizeProjectDate(values[2]),
+                normalizeProjectDate(values[3]),
+                values[4],
+                headerRowIndex + offset + 2
+            ];
+        }).filter(row => row.slice(0, 5).some(value => String(value).trim() !== ''));
+
+        if (rows.length === 0) {
+            throw new Error('The selected spreadsheet has no project rows.');
+        }
+
+        $('#alltotals').text(formatRupiah(rows.length));
+        const skippedRows = [];
+        for (let offset = 0; offset < rows.length; offset += 500) {
+            const response = await sendData(rows.slice(offset, offset + 500));
+            skippedRows.push(...(response.skippedRows || []));
+            $('#totalsent').text(formatRupiah(Math.min(offset + 500, rows.length)));
+        }
+
+        if (skippedRows.length > 0) {
+            const details = skippedRows.map(item =>
+                `Row ${item.row || '?'}: ${item.reason}`
+            ).join(' ');
+            showNotif('error', `${skippedRows.length} project row(s) skipped. ${details}`);
+        } else {
+            showNotif('success', 'Project import completed.');
+        }
+        setTimeout(() => {
+            close_modal('modaldetail');
+            tbl.ajax.reload();
+        }, 250);
     }
 
-    $(document).ready(function() {
-        $("#importexcel").on('submit', function(e) {
+    $(document).ready(function () {
+        $('#importexcel').on('submit', function (e) {
             e.preventDefault();
-            $(".button-import").attr('disabled', 'disabled');
-            $("#excelfile").attr('onchange', 'getFiles(event)');
-            $("#btn-close-modaldetail").addClass('hiding')
-            $("#excelfile").trigger('change');
-            $("#loading-alltrans").removeClass('hiding');
-            $('#excelfile').attr('disabled', 'disabled')
+
+            const file = $('#excelfile')[0].files[0];
+            if (!file) {
+                showNotif('error', 'Select an Excel file to import.');
+                return;
+            }
+
+            $('.button-import').prop('disabled', true);
+            $('#btn-close-modaldetail').addClass('hiding');
+            $('#loading-alltrans').removeClass('hiding');
+            $('#excelfile').prop('disabled', true);
+
+            importFile(file).catch(function (error) {
+                showNotif('error', error.message || 'Project import failed.');
+                $('.button-import').prop('disabled', false);
+                $('#btn-close-modaldetail').removeClass('hiding');
+                $('#loading-alltrans').addClass('hiding');
+                $('#excelfile').prop('disabled', false);
+            });
             return false;
-        })
-    })
+        });
+    });
 
-    undfhproduct = 0
-
-    async function sendData(arr, isfinish = 'f') {
-        //untuk delay
-        await sleep(2000);
-        //update progress jumlah data yang dikiirm
-        let textproses = $("#totalsent").text();
-        $("#totalsent").text(formatRupiah(exp_number(textproses) + arr.length));
-        // untuk mengirim data ke back end
-        $.ajax({
-            url: '<?= base_url('project/importExcel') ?>',
+    function sendData(rows) {
+        return $.ajax({
+            url: '<?= getURL('project/importExcel') ?>',
             type: 'post',
             dataType: 'json',
             data: {
-                datas: JSON.stringify(arr),
+                datas: JSON.stringify(rows),
                 <?= csrf_token() ?>: decrypter($("#csrf_token").val())
-            },
-            async: false,
-            success: function(res) {
-                $('#excelfile').removeAttr('disabled');
-                $("#csrf_token").val(encrypter(res.csrfToken));
-                undfhproduct += res.undfhproduct
-                //jika batch terakhir sudah selesai maka kirim notif
-                if (isfinish == 't') {
-                    showNotif("success", "Data updated successfully");
-                    if (undfhproduct >= 1) {
-                        showNotif("error", `${undfhproduct} project dilewatkan`);
-                    }
-                    setTimeout(() => {
-                        close_modal('modaldetail');
-                        tbl.ajax.reload();
-                    }, 250);
-                }
-                $(".button-import").removeAttr('disabled')
-                $("#btn-close-modaldetail").removeClass('hiding')
             }
-        })
+        }).then(function (response) {
+            if (!response || response.sukses != '1') {
+                throw new Error((response && response.pesan) || 'Project import failed.');
+            }
+
+            if (response.csrfToken) {
+                $("#csrf_token").val(encrypter(response.csrfToken));
+            }
+            return response;
+        });
     }
 </script>

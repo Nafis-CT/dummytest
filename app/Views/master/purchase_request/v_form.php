@@ -55,8 +55,8 @@
                 <div class="form-group">
                     <label class="required">PR Number</label>
                     <input type="text" class="form-control form-control-sm" id="transcode" name="transcode"
-                        value="<?= ($form_type == 'edit') ? esc($header['transcode']) : '' ?>"
-                        placeholder="Enter PR Number" required>
+                        value="<?= esc($form_type == 'edit' ? $header['transcode'] : $generatedTranscode) ?>"
+                        <?= $form_type == 'add' ? 'readonly' : '' ?> required>
                     <small class="form-text text-muted">Format: PR-YYYY-NNNN</small>
                 </div>
             </div>

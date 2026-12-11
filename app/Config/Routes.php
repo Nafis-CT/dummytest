@@ -107,6 +107,7 @@ $routes->group('project', function ($routes) {
 $routes->group('product', function ($routes) {
     $routes->add('', 'Product::index', $this->noauth);
     $routes->add('table', 'Product::datatable', $this->noauth);
+    $routes->get('image/(:segment)', 'Product::image/$1', $this->noauth);
     $routes->add('add', 'Product::addData', $this->noauth);
     $routes->add('form', 'Product::forms', $this->noauth);
     $routes->add('form/(:any)', 'Product::forms/$1', $this->noauth);

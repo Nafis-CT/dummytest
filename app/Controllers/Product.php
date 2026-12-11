@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Controllers\BaseController;
 use App\Helpers\Datatables\Datatables;
+use App\Models\MCategory;
 use App\Models\MProduct;
 use CodeIgniter\HTTP\ResponseInterface;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -46,9 +47,13 @@ class Product extends BaseController
             $btn_edit = "<button type='button' class='btn btn-sm btn-warning' onclick=\"modalForm('Update Product - " . $db->productname . "', 'modal-lg', '" . getURL('product/form/' . encrypting($db->id)) . "', {identifier: this})\"><i class='bx bx-edit-alt'></i></button>";
             $btn_hapus = "<button type='button' class='btn btn-sm btn-danger' onclick=\"modalDelete('Delete Product - " . $db->productname . "', {'link':'" . getURL('product/delete') . "', 'id':'" . encrypting($db->id) . "', 'pagetype':'table'})\"><i class='bx bx-trash'></i></button>";
 
-            $foto_product = !empty($db->filepath)
-                ? "<img src='" . htmlspecialchars($db->filepath) . "' alt='foto product' width='50' style='border-radius: 50%; object-fit: cover;'>"
-                : "<img( src:'path/to/default.png' alt='foto product' width='50' height:'50' style='border-radius:50%; object-fit: cover;'>";
+            $filename = basename(str_replace('\\', '/', $db->filepath ?? ''));
+            $imagePath = $this->productImagePath($filename);
+            $foto_product = '';
+            if ($filename !== '' && is_file($imagePath)) {
+                $imageUrl = getURL('product/image/' . rawurlencode($filename));
+                $foto_product = '<img src="' . htmlspecialchars($imageUrl, ENT_QUOTES, 'UTF-8') . '" alt="Product image" width="50" height="50" style="border-radius: 50%; object-fit: cover;">';
+            }
             return [
                 $no,
                 $db->productname,
@@ -60,6 +65,55 @@ class Product extends BaseController
             ];
         });
         $table->toJson();
+    }
+
+    public function image(string $filename): ResponseInterface
+    {
+        $filename = basename(str_replace('\\', '/', $filename));
+        $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+        $contentTypes = [
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+        ];
+
+        if ($filename === '' || !isset($contentTypes[$extension])) {
+            return $this->response->setStatusCode(404);
+        }
+
+        $imagePath = $this->productImagePath($filename);
+        if (!is_file($imagePath) || !is_readable($imagePath)) {
+            return $this->response->setStatusCode(404);
+        }
+
+        $imageContents = file_get_contents($imagePath);
+        if ($imageContents === false) {
+            log_message('error', 'Unable to read product image: ' . $imagePath);
+            return $this->response->setStatusCode(500);
+        }
+
+        return $this->response
+            ->setHeader('X-Content-Type-Options', 'nosniff')
+            ->setContentType($contentTypes[$extension])
+            ->setBody($imageContents);
+    }
+
+    private function productImagePath(string $filepath): string
+    {
+        $filename = basename(str_replace('\\', '/', $filepath));
+
+        return ROOTPATH . 'upload' . DIRECTORY_SEPARATOR . 'product' . DIRECTORY_SEPARATOR . $filename;
+    }
+
+    private function ensureProductUploadDirectory(): string
+    {
+        $directory = ROOTPATH . 'upload' . DIRECTORY_SEPARATOR . 'product';
+
+        if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
+            throw new \RuntimeException('Unable to create the product image directory.');
+        }
+
+        return $directory;
     }
 
     public function forms($id = '')
@@ -75,10 +129,12 @@ class Product extends BaseController
             }
         }
 
+        $categoryModel = new MCategory();
         $dt['view'] = view('master/product/v_form', [
             'form_type' => $form_type,
             'row' => $row,
-            'productid' => $id
+            'productid' => $id,
+            'categories' => $categoryModel->getAll()
         ]);
         $dt['csrfToken'] = csrf_hash();
         echo json_encode($dt);
@@ -120,7 +176,7 @@ class Product extends BaseController
                 throw new Exception("Invalid file type. Only ");
             }
             $newName = $filepath->getRandomName();
-            $filepath->move('upload/product/', $newName);
+            $filepath->move($this->ensureProductUploadDirectory(), $newName);
             $filepath = 'upload/product/' . $newName;
 
             $this->productModel->store([
@@ -196,12 +252,15 @@ class Product extends BaseController
 
                 // Simpan file baru
                 $newName = $filepath->getRandomName();
-                $filepath->move('upload/product', $newName);
+                $filepath->move($this->ensureProductUploadDirectory(), $newName);
                 $newFilePath = 'upload/product/' . $newName;
 
                 // Hapus file lama jika ada
-                if (file_exists($oldData['filepath'])) {
-                    unlink($oldData['filepath']);
+                if (!empty($oldData['filepath'])) {
+                    $oldImagePath = $this->productImagePath($oldData['filepath']);
+                    if (is_file($oldImagePath)) {
+                        unlink($oldImagePath);
+                    }
                 }
             }
 

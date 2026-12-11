@@ -20,6 +20,7 @@ class Project extends BaseController
     public function __construct()
     {
         $this->projectModel = new MProject();
+        $this->db = db_connect();
         $this->bc = [
             [
                 'Setting',
@@ -49,8 +50,8 @@ class Project extends BaseController
             $btn_print = "<button type='button' class='btn btn-sm btn-info' onclick=\"window.open('" . getURL('project/generatePdf/' . encrypting($db->id)) . "', '_blank')\"><i class='bx bx-printer'></i></button>";
 
             $foto_project = !empty($db->filepath)
-                ? "<img src='" . htmlspecialchars($db->filepath) . "' alt='foto project' width='50' style='border-radius: 50%; object-fit: cover;'>"
-                : "<img( src:'path/to/default.png' alt='foto project' width='50' height:'50' style='border-radius:50%; object-fit: cover;'>";
+                ? "<img src='" . htmlspecialchars(base_url($db->filepath), ENT_QUOTES, 'UTF-8') . "' alt='Project image' width='50' height='50' style='border-radius: 50%; object-fit: cover;'>"
+                : '-';
 
             return [
                 $no,
@@ -373,67 +374,98 @@ class Project extends BaseController
 }
     public function formImport()
     {
-        $dt['view'] = view('master/product/v_import', []);
+        $dt['view'] = view('master/project/v_import', []);
         $dt['csrfToken'] = csrf_hash();
         echo json_encode($dt);
     }
 
 
-    function importExcel()
+    public function importExcel()
     {
-        //untuk menangkap data yang dikirim dari front end
-        $datas = json_decode($this->request->getPost('datas'));
-        $res = array();
+        $datas = json_decode($this->request->getPost('datas'), true);
         $this->db->transBegin();
+
         try {
-            $undfhproduct = 0;
-            $undfhproductarr = [];
+            if (!is_array($datas) || empty($datas)) {
+                throw new Exception('No project data was received.');
+            }
 
+            $skippedRows = [];
             foreach ($datas as $dt) {
-
-                // validasi minimal kolom
-                if (
-                    empty($dt[0]) || // productname
-                    empty($dt[1]) || // category
-                    empty($dt[2]) || // price
-                    !isset($dt[3])   // stock (boleh 0)
-                ) {
-                    //jika terkena validasi maka produk akan tercatat dan akan dikirim ke fe datanya
-                    $undfhproduct++;
-                    $undfhproductarr[] = $dt[0] ?? '-';
+                if (!is_array($dt) || count($dt) < 4) {
+                    $skippedRows[] = [
+                        'row' => is_array($dt) ? ($dt[5] ?? null) : null,
+                        'reason' => 'Expected project name, description, start date, and end date columns.'
+                    ];
                     continue;
                 }
 
-                // Simpan product
-                $this->productModel->insert([
-                    'productname' => trim($dt[0]),
-                    'category'    => trim($dt[1]),
-                    'price'       => (float) $dt[2],
-                    'stock'       => (int) $dt[3],
+                $projectName = trim((string) ($dt[0] ?? ''));
+                $description = trim((string) ($dt[1] ?? ''));
+                $startDate = trim((string) ($dt[2] ?? ''));
+                $endDate = trim((string) ($dt[3] ?? ''));
+                $filepath = trim((string) ($dt[4] ?? ''));
+                $rowNumber = $dt[5] ?? null;
+                $reason = null;
+
+                if ($projectName === '') {
+                    $reason = 'Project name is required.';
+                } elseif ($description === '') {
+                    $reason = 'Description is required.';
+                } elseif (!$this->isValidImportDate($startDate)) {
+                    $reason = 'Start date must use YYYY-MM-DD format.';
+                } elseif (!$this->isValidImportDate($endDate)) {
+                    $reason = 'End date must use YYYY-MM-DD format.';
+                } elseif ($endDate < $startDate) {
+                    $reason = 'End date cannot be before the start date.';
+                }
+
+                if ($reason !== null) {
+                    $skippedRows[] = [
+                        'row' => $rowNumber,
+                        'reason' => $reason
+                    ];
+                    continue;
+                }
+
+                if (!$this->projectModel->store([
+                    'projectname' => $projectName,
+                    'description' => $description,
+                    'startdate' => $startDate,
+                    'enddate' => $endDate,
+                    'filepath' => $filepath,
                     'createddate' => date('Y-m-d H:i:s'),
-                    'createdby'   => getSession('userid'),
+                    'createdby' => getSession('userid'),
                     'updateddate' => date('Y-m-d H:i:s'),
-                    'updatedby'   => getSession('userid'),
-                ]);
+                    'updatedby' => getSession('userid'),
+                ])) {
+                    throw new Exception('Failed to import project at Excel row ' . ($rowNumber ?? '?') . '.');
+                }
             }
 
+            $this->db->transCommit();
             $res = [
                 'sukses' => '1',
-                'undfhproduct' => $undfhproduct,
-                'undfhproductarr' => $undfhproductarr
+                'undfhproject' => count($skippedRows),
+                'skippedRows' => $skippedRows,
+                'csrfToken' => csrf_hash()
             ];
-            $this->db->transCommit();
         } catch (Exception $e) {
+            $this->db->transRollback();
             $res = [
                 'sukses' => '0',
-                'err' => $e->getMessage(),
-                'traceString' => $e->getTraceAsString()
+                'pesan' => $e->getMessage(),
+                'csrfToken' => csrf_hash()
             ];
-            $this->db->transRollback();
         }
-        $this->db->transComplete();
-        $res['csrfToken'] = csrf_hash();
+
         echo json_encode($res);
+    }
+
+    private function isValidImportDate($date)
+    {
+        $parsedDate = \DateTime::createFromFormat('!Y-m-d', $date);
+        return $parsedDate && $parsedDate->format('Y-m-d') === $date;
     }
 
 }

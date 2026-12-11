@@ -5,10 +5,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= $title ?></title>
-    <link rel="stylesheet" href="<?= base_url('public/css/template.css') ?>">
-    <link rel="stylesheet" href="<?= base_url('public/css/login.css') ?>">
-    <link rel="stylesheet" href="<?= base_url('public/css/boxicons.css') ?>">
-    <link rel="stylesheet" href="<?= base_url('public/css/notyf.css') ?>">
+    <link rel="stylesheet" href="<?= base_url('css/template.css') ?>">
+    <link rel="stylesheet" href="<?= base_url('css/login.css') ?>">
+    <link rel="stylesheet" href="<?= base_url('css/boxicons.css') ?>">
+    <link rel="stylesheet" href="<?= base_url('css/notyf.css') ?>">
 </head>
 
 <body>
@@ -86,11 +86,11 @@
 </body>
 
 </html>
-<script src="<?= base_url('public/js/jquery.js') ?>"></script>
-<script src="<?= base_url('public/js/bootstrap.js') ?>"></script>
-<script src="<?= base_url('public/js/editor.js') ?>"></script>
-<script src="<?= base_url('public/js/notyf.js') ?>"></script>
-<script src="<?= base_url('public/js/script.js') ?>"></script>
+<script src="<?= base_url('js/jquery.js') ?>"></script>
+<script src="<?= base_url('js/bootstrap.js') ?>"></script>
+<script src="<?= base_url('js/editor.js') ?>"></script>
+<script src="<?= base_url('js/notyf.js') ?>"></script>
+<script src="<?= base_url('js/script.js') ?>"></script>
 <script>
     var notif = new Notyf({
         position: {

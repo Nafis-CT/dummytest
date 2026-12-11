@@ -182,11 +182,13 @@ class MPurchaseRequestHd extends Model
         return $builder->countAllResults() > 0;
     }
 
-    public function getLatestTranscode($prefix = 'PR')
+    public function getLatestTranscode($prefix = 'PR', $year = null)
     {
+        $year = $year ?: date('Y');
         $result = $this->db->table($this->table)
             ->select('transcode')
-            ->like('transcode', $prefix, 'after')
+            ->like('transcode', $prefix . '-' . $year . '-', 'after')
+            ->where('isactive', true)
             ->orderBy('id', 'DESC')
             ->limit(1)
             ->get()
@@ -195,9 +197,10 @@ class MPurchaseRequestHd extends Model
         return $result['transcode'] ?? null;
     }
 
-    public function generateTranscode($prefix = 'PR')
+    public function generateTranscode($prefix = 'PR', $year = null)
     {
-        $latest = $this->getLatestTranscode($prefix);
+        $year = $year ?: date('Y');
+        $latest = $this->getLatestTranscode($prefix, $year);
 
         if ($latest) {
             $parts = explode('-', $latest);
@@ -206,7 +209,6 @@ class MPurchaseRequestHd extends Model
             $number = 1;
         }
 
-        $year = date('Y');
         $transcode = sprintf('%s-%s-%04d', $prefix, $year, $number);
 
         return $transcode;

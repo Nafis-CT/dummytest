@@ -4,7 +4,7 @@
 <input type="hidden" id="csrf_token" value="<?= base_encode(csrf_hash()) ?>">
 <input type="hidden" id="list_dtids" value="">
 </body>
-<script src="<?= base_url('public/js/ckeditor5.js') ?>"></script>
+<script src="<?= base_url('js/ckeditor5.js') ?>"></script>
 <!-- Modal Preview -->
 <div class="modal fade" id="modalprev" data-backdrop="static" data-keyboard="false" tabindex="-1"
     aria-labelledby="modalprevLabel" aria-hidden="true">

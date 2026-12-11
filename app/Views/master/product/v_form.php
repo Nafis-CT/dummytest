@@ -8,10 +8,31 @@
             value="<?= (($form_type == 'edit') ? $row['productname'] : '') ?>" placeholder="Your product name" required>
     </div>
     <div class="form-group">
-        <label class="required">category:</label>
-        <input type="text" class="form-input fs-7" id="category" name="category"
-            value="<?= (($form_type == 'edit') ? htmlspecialchars($row['category'], ENT_QUOTES) : '') ?>"
-            placeholder="Category..." required>
+        <?php
+            $selectedCategory = $form_type == 'edit' ? (string) ($row['category'] ?? '') : '';
+            $categoryExists = false;
+            foreach ($categories as $category) {
+                if ((string) $category['categoryname'] === $selectedCategory) {
+                    $categoryExists = true;
+                    break;
+                }
+            }
+        ?>
+        <label class="required" for="category">Category:</label>
+        <select class="form-input fs-7" id="category" name="category" required>
+            <option value="" disabled <?= $selectedCategory === '' ? 'selected' : '' ?>>Select a category...</option>
+            <?php if ($selectedCategory !== '' && !$categoryExists) { ?>
+                <option value="<?= htmlspecialchars($selectedCategory, ENT_QUOTES, 'UTF-8') ?>" selected>
+                    <?= htmlspecialchars($selectedCategory, ENT_QUOTES, 'UTF-8') ?>
+                </option>
+            <?php } ?>
+            <?php foreach ($categories as $category) { ?>
+                <option value="<?= htmlspecialchars($category['categoryname'], ENT_QUOTES, 'UTF-8') ?>"
+                    <?= (string) $category['categoryname'] === $selectedCategory ? 'selected' : '' ?>>
+                    <?= htmlspecialchars($category['categoryname'], ENT_QUOTES, 'UTF-8') ?>
+                </option>
+            <?php } ?>
+        </select>
     </div>
     <div class="form-group">
         <label class="required">Price:</label>

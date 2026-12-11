@@ -21,6 +21,7 @@ class Customer extends BaseController
     public function __construct()
     {
         $this->customerModel = new MCustomer();
+        $this->db = db_connect();
         $this->bc = [
             [
                 'Setting',
@@ -88,9 +89,9 @@ class Customer extends BaseController
             $btn_edit = "<button type='button' class='btn btn-sm btn-warning' onclick=\"modalForm('Update Customer - " . $db->customername . "', 'modal-lg', '" . getURL('customer/form/' . ($db->id)) . "', {identifier: this})\"><i class='bx bx-edit-alt'></i></button>";
             $btn_hapus = "<button type='button' class='btn btn-sm btn-danger' onclick=\"modalDelete('Delete Customer - " . $db->customername . "', {'link':'" . getURL('customer/delete') . "', 'id':'" . encrypting($db->id) . "', 'pagetype':'table'})\"><i class='bx bx-trash'></i></button>";
 
-            $foto_profil = !empty($db->filepath)
-                ? "<img src='" . htmlspecialchars($db->filepath) . "' alt='Foto Profil' width='50' height='50' style='border-radius: 50%; object-fit: cover;'>"
-                : "<img src='path/to/default-image.png' alt='Foto Profil Default' width='50' height='50' style='border-radius: 50%; object-fit: cover;'>";
+            $defaultPhoto = base_url('images/customer-placeholder.svg');
+            $photoPath = !empty($db->filepath) ? base_url($db->filepath) : $defaultPhoto;
+            $foto_profil = "<img src='" . htmlspecialchars($photoPath, ENT_QUOTES, 'UTF-8') . "' onerror=\"this.onerror=null;this.src='" . htmlspecialchars($defaultPhoto, ENT_QUOTES, 'UTF-8') . "';\" alt='Foto Customer' width='50' height='50' style='border-radius: 50%; object-fit: cover;'>";
 
             return [
                 $no,
@@ -423,66 +424,149 @@ class Customer extends BaseController
 
         public function formImport()
     {
-        $dt['view'] = view('master/product/v_import', []);
+        $dt['view'] = view('master/customer/v_import', []);
         $dt['csrfToken'] = csrf_hash();
         echo json_encode($dt);
     }
 
 
-    function importExcel()
+    public function importExcel()
     {
-        //untuk menangkap data yang dikirim dari front end
-        $datas = json_decode($this->request->getPost('datas'));
-        $res = array();
+        $datas = json_decode($this->request->getPost('datas'), true);
         $this->db->transBegin();
+
         try {
-            $undfhproduct = 0;
-            $undfhproductarr = [];
+            if (!is_array($datas) || empty($datas)) {
+                throw new Exception('No customer data was received.');
+            }
 
+            $skippedRows = [];
             foreach ($datas as $dt) {
-
-                // validasi minimal kolom
-                if (
-                    empty($dt[0]) || // productname
-                    empty($dt[1]) || // category
-                    empty($dt[2]) || // price
-                    !isset($dt[3])   // stock (boleh 0)
-                ) {
-                    //jika terkena validasi maka produk akan tercatat dan akan dikirim ke fe datanya
-                    $undfhproduct++;
-                    $undfhproductarr[] = $dt[0] ?? '-';
+                if (!is_array($dt) || count($dt) < 4) {
+                    $skippedRows[] = [
+                        'row' => is_array($dt) ? ($dt[4] ?? null) : null,
+                        'reason' => 'Expected customer name, address, telephone, and email columns.'
+                    ];
                     continue;
                 }
 
-                // Simpan product
-                $this->productModel->insert([
-                    'productname' => trim($dt[0]),
-                    'category'    => trim($dt[1]),
-                    'price'       => (float) $dt[2],
-                    'stock'       => (int) $dt[3],
+                $customerName = trim((string) ($dt[0] ?? ''));
+                $address = trim((string) ($dt[1] ?? ''));
+                $phone = trim((string) ($dt[2] ?? ''));
+                $email = trim((string) ($dt[3] ?? ''));
+                $photoPath = trim((string) ($dt[4] ?? ''));
+                $photoPath = str_replace('\\', '/', $photoPath);
+                $reason = null;
+
+                if ($customerName === '') {
+                    $reason = 'Customer name is required.';
+                } elseif ($address === '') {
+                    $reason = 'Address is required.';
+                } elseif ($phone === '') {
+                    $reason = 'Telephone is required.';
+                } elseif (!preg_match('/^[0-9+\s().-]+$/', $phone)) {
+                    $reason = 'Telephone contains unsupported characters.';
+                } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    $reason = 'Email is missing or invalid.';
+                }
+
+                if ($reason !== null) {
+                    $skippedRows[] = [
+                        'row' => $dt[5] ?? null,
+                        'reason' => $reason
+                    ];
+                    continue;
+                }
+
+                $filepath = '';
+                if ($photoPath !== '') {
+                    if (!preg_match('~\Auploads/customers/[A-Za-z0-9_-][A-Za-z0-9._-]*\z~', $photoPath)) {
+                        throw new Exception('Invalid customer photo path at Excel row ' . ($dt[5] ?? '?') . '.');
+                    }
+
+                    $publicPhotoPath = FCPATH . $photoPath;
+                    if (is_file($publicPhotoPath)) {
+                        $filepath = $photoPath;
+                    } else {
+                        $legacyPhotoPath = ROOTPATH . $photoPath;
+                        if (!is_file($legacyPhotoPath)) {
+                            throw new Exception('Customer photo was not found for Excel row ' . ($dt[5] ?? '?') . ': ' . $photoPath);
+                        }
+
+                        $photoDirectory = dirname($publicPhotoPath);
+                        if (!is_dir($photoDirectory) && !mkdir($photoDirectory, 0755, true) && !is_dir($photoDirectory)) {
+                            throw new Exception('Unable to create the public customer photo directory.');
+                        }
+                        if (!copy($legacyPhotoPath, $publicPhotoPath)) {
+                            throw new Exception('Unable to copy the customer photo for Excel row ' . ($dt[5] ?? '?') . '.');
+                        }
+
+                        $filepath = $photoPath;
+                    }
+                }
+
+                if ($filepath !== '') {
+                    $existingCustomer = $this->db->table('mscustomer')
+                        ->select('id, filepath')
+                        ->where('email', $email)
+                        ->get()
+                        ->getRowArray();
+
+                    if (!empty($existingCustomer)) {
+                        $existingPhotoPath = str_replace('\\', '/', (string) $existingCustomer['filepath']);
+                        $existingPhotoExists = preg_match(
+                            '~\Auploads/customers/[A-Za-z0-9_-][A-Za-z0-9._-]*\z~',
+                            $existingPhotoPath
+                        ) && is_file(FCPATH . $existingPhotoPath);
+
+                        if (!$existingPhotoExists) {
+                            $updated = $this->db->table('mscustomer')
+                                ->where('id', $existingCustomer['id'])
+                                ->update([
+                                    'filepath' => $filepath,
+                                    'updateddate' => date('Y-m-d H:i:s'),
+                                    'updatedby' => getSession('userid'),
+                                ]);
+                            if (!$updated) {
+                                throw new Exception('Unable to update the customer photo for Excel row ' . ($dt[5] ?? '?') . '.');
+                            }
+                        }
+
+                        continue;
+                    }
+                }
+
+                if (!$this->customerModel->store([
+                    'filepath' => $filepath,
+                    'customername' => $customerName,
+                    'address' => $address,
+                    'phone' => $phone,
+                    'email' => $email,
                     'createddate' => date('Y-m-d H:i:s'),
-                    'createdby'   => getSession('userid'),
+                    'createdby' => getSession('userid'),
                     'updateddate' => date('Y-m-d H:i:s'),
-                    'updatedby'   => getSession('userid'),
-                ]);
+                    'updatedby' => getSession('userid'),
+                ])) {
+                    throw new Exception('Failed to import customer: ' . $customerName);
+                }
             }
 
+            $this->db->transCommit();
             $res = [
                 'sukses' => '1',
-                'undfhproduct' => $undfhproduct,
-                'undfhproductarr' => $undfhproductarr
+                'undfhcustomer' => count($skippedRows),
+                'skippedRows' => $skippedRows,
+                'csrfToken' => csrf_hash()
             ];
-            $this->db->transCommit();
         } catch (Exception $e) {
+            $this->db->transRollback();
             $res = [
                 'sukses' => '0',
-                'err' => $e->getMessage(),
-                'traceString' => $e->getTraceAsString()
+                'pesan' => $e->getMessage(),
+                'csrfToken' => csrf_hash()
             ];
-            $this->db->transRollback();
         }
-        $this->db->transComplete();
-        $res['csrfToken'] = csrf_hash();
+
         echo json_encode($res);
     }
 
