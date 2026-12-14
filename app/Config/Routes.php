@@ -49,7 +49,9 @@ $routes->group('customer', function ($routes) {
     $routes->add('add', 'Customer::addData', $this->noauth);
     $routes->add('form', 'Customer::forms', $this->noauth); // Form tanpa parameter
     $routes->add('form/(:num)', 'Customer::forms/$1', $this->noauth); // Form dengan parameter
+    $routes->add('formAlamat/(:num)', 'Customer::formAlamat/$1', $this->noauth); //alamat
     $routes->add('update', 'Customer::updateData', $this->noauth);
+    $routes->add('updateAlamat', 'Customer::updateAlamat', $this->noauth); //upd alamat
     $routes->add('exportexcel', 'Customer::exportExcel', $this->noauth);
     $routes->add('printpdf', 'Customer::printPDF', $this->noauth);
     $routes->add('delete', 'Customer::deleteData', $this->noauth);

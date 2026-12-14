@@ -18,12 +18,11 @@ class MCustomer extends Model
     {
         return [
             null,
+            null,
             "us.customername",
             "us.address",
             "us.phone",
             "us.email",
-            "us.filepath",
-            null,
             null,
         ];
     }

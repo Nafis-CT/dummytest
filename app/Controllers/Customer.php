@@ -88,6 +88,7 @@ class Customer extends BaseController
         $table->updateRow(function ($db, $no) {
             $btn_edit = "<button type='button' class='btn btn-sm btn-warning' onclick=\"modalForm('Update Customer - " . $db->customername . "', 'modal-lg', '" . getURL('customer/form/' . ($db->id)) . "', {identifier: this})\"><i class='bx bx-edit-alt'></i></button>";
             $btn_hapus = "<button type='button' class='btn btn-sm btn-danger' onclick=\"modalDelete('Delete Customer - " . $db->customername . "', {'link':'" . getURL('customer/delete') . "', 'id':'" . encrypting($db->id) . "', 'pagetype':'table'})\"><i class='bx bx-trash'></i></button>";
+            $btn_edit_alamat = "<button type='button' class='btn btn-sm btn-info' onclick=\"modalForm('Ganti Alamat Customer', 'modal-xl', '" . getURL('customer/formAlamat/' . $db->id) . "', {identifier: this})\"><i class='bx bx-map'></i></button>";
 
             $defaultPhoto = base_url('images/customer-placeholder.svg');
             $photoPath = !empty($db->filepath) ? base_url($db->filepath) : $defaultPhoto;
@@ -100,7 +101,7 @@ class Customer extends BaseController
                 $db->address,
                 $db->phone,
                 $db->email,
-                "<div style='display:flex;align-items:center;justify-content:center;'>$btn_edit&nbsp;$btn_hapus</div>"
+                "<div style='display:flex;align-items:center;justify-content:center;'>$btn_edit&nbsp;$btn_edit_alamat&nbsp;$btn_hapus</div>"
             ];
         });
         $table->toJson();
@@ -121,6 +122,101 @@ class Customer extends BaseController
         ]);
         $dt['csrfToken'] = csrf_hash();
         echo json_encode($dt);
+    }
+
+    public function formAlamat($customerid)
+    {
+        if (!ctype_digit((string) $customerid) || (int) $customerid < 1) {
+            echo json_encode([
+                'error' => 'ID customer tidak valid',
+                'csrfToken' => csrf_hash()
+            ]);
+            return;
+        }
+
+        $row = $this->customerModel->getOne($customerid);
+        if (empty($row)) {
+            echo json_encode([
+                'error' => 'Customer tidak ditemukan',
+                'csrfToken' => csrf_hash()
+            ]);
+            return;
+        }
+
+        $customers = $this->customerModel->datatable()
+            ->select('us.id, us.customername, us.address')
+            ->orderBy('us.customername', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        echo json_encode([
+            'view' => view('master/customer/v_form_alamat', [
+                'form_type' => 'edit',
+                'row' => $row,
+                'id' => $customerid,
+                'customers' => $customers
+            ]),
+            'csrfToken' => csrf_hash()
+        ]);
+    }
+
+    public function updateAlamat()
+    {
+        $customerid = $this->request->getPost('customerid');
+        $alamat = trim((string) $this->request->getPost('alamat'));
+        $res = [];
+
+        $this->db->transBegin();
+        try {
+            if (!ctype_digit((string) $customerid) || (int) $customerid < 1) {
+                throw new Exception('ID customer tidak valid!');
+            }
+            if (empty($alamat)) {
+                throw new Exception('Alamat masih kosong!');
+            }
+            if (!preg_match('/^[a-zA-Z0-9\s\-\.,\!]+$/', $alamat)) {
+                throw new Exception('Alamat mengandung karakter yang tidak diperbolehkan! Hanya huruf, angka, spasi, dan tanda - . , ! yang boleh digunakan.');
+            }
+            if (empty($this->customerModel->getOne($customerid))) {
+                throw new Exception('Customer tidak ditemukan!');
+            }
+
+            $userId = getSession('userid');
+            $detailInserted = $this->db->table('mscustomerdt')->insert([
+                'headerid' => (int) $customerid,
+                'address' => $alamat,
+                'createdby' => $userId,
+                'updatedby' => $userId
+            ]);
+            if (!$detailInserted) {
+                throw new Exception('Alamat baru gagal dicatat.');
+            }
+
+            $updated = $this->customerModel->edit([
+                'address' => $alamat,
+                'updateddate' => date('Y-m-d H:i:s'),
+                'updatedby' => $userId
+            ], $customerid);
+            if (!$updated) {
+                throw new Exception('Alamat customer gagal diperbarui.');
+            }
+
+            $res = [
+                'sukses' => '1',
+                'pesan' => 'Alamat customer berhasil diperbarui dan dicatat.',
+                'csrfToken' => csrf_hash()
+            ];
+            $this->db->transCommit();
+        } catch (Exception $e) {
+            $res = [
+                'sukses' => '0',
+                'pesan' => $e->getMessage(),
+                'csrfToken' => csrf_hash()
+            ];
+            $this->db->transRollback();
+        }
+        $this->db->transComplete();
+        echo json_encode($res);
     }
 
     public function addData()

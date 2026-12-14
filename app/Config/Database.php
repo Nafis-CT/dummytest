@@ -26,10 +26,13 @@ class Database extends Config
      */
     public array $default = [
         'DSN'          => '',
-        'hostname'     => '127.0.0.1',
+        'hostname'     => '127.0.0.7',
+        // 'hostname'     => '127.0.0.1',
         'username'     => 'postgres',
-        'password'     => 'nafisbaik',
-        'database'     => 'dummytest_app',
+        'password'     => 'user1',
+        // 'password'     => 'nafisbaik',
+        'database'     => 'dummy_test_db',
+        // 'database'     => 'dummytest_app',
         'DBDriver'     => 'Postgre',
         'DBPrefix'     => '',
         'pConnect'     => false,
