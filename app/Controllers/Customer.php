@@ -81,13 +81,21 @@ class Customer extends BaseController
         echo json_encode($res);
     }
 
-    public function datatable()
+    public function datatable() //siapkan respon json tabel customer yang dimuat datatables
     {
-        $table = Datatables::method([MCustomer::class, 'datatable'], 'searchable')->make();
+        $table = Datatables::method([MCustomer::class, 'datatable'], 'searchable')->make(); //minta helper DataTables mengambil data dari method datatable() pada model MCustomer
+                                                                                            //searchable() untuk konfigurasi kolom pencarian
 
-        $table->updateRow(function ($db, $no) {
+        $table->updateRow(function ($db, $no) { //mengubah setiap hasil database menjadi format baris
+                                                //$db = data customer
+                                                //$no = nomor urut baris
+            //buka form edit
             $btn_edit = "<button type='button' class='btn btn-sm btn-warning' onclick=\"modalForm('Update Customer - " . $db->customername . "', 'modal-lg', '" . getURL('customer/form/' . ($db->id)) . "', {identifier: this})\"><i class='bx bx-edit-alt'></i></button>";
+
+            //buka konfirmasi hapus
             $btn_hapus = "<button type='button' class='btn btn-sm btn-danger' onclick=\"modalDelete('Delete Customer - " . $db->customername . "', {'link':'" . getURL('customer/delete') . "', 'id':'" . encrypting($db->id) . "', 'pagetype':'table'})\"><i class='bx bx-trash'></i></button>";
+
+            //buka modal ganti alamat dan kirim ID customer ke route customer/formAlamat/{id}
             $btn_edit_alamat = "<button type='button' class='btn btn-sm btn-info' onclick=\"modalForm('Ganti Alamat Customer', 'modal-xl', '" . getURL('customer/formAlamat/' . $db->id) . "', {identifier: this})\"><i class='bx bx-map'></i></button>";
 
             $defaultPhoto = base_url('images/customer-placeholder.svg');
@@ -104,7 +112,7 @@ class Customer extends BaseController
                 "<div style='display:flex;align-items:center;justify-content:center;'>$btn_edit&nbsp;$btn_edit_alamat&nbsp;$btn_hapus</div>"
             ];
         });
-        $table->toJson();
+        $table->toJson(); //mengubah hasil akhir menjadi json untuk dikirim ke DataTables
     }
 
     public function forms($customerid = '')
@@ -124,7 +132,8 @@ class Customer extends BaseController
         echo json_encode($dt);
     }
 
-    public function formAlamat($customerid)
+    public function formAlamat($customerid) //siapkan isi modal dan mengembalikannya sebagai json
+                                            //method dipanggil di route customer/formAlamat/{id}
     {
         if (!ctype_digit((string) $customerid) || (int) $customerid < 1) {
             echo json_encode([
@@ -181,10 +190,10 @@ class Customer extends BaseController
                 throw new Exception('Customer tidak ditemukan!');
             }
 
-            $userId = getSession('userid');
-            $detailInserted = $this->db->table('mscustomerdt')->insert([
-                'headerid' => (int) $customerid,
-                'address' => $alamat,
+            $userId = getSession('userid'); //ambil id pengguna yang login
+            $detailInserted = $this->db->table('mscustomerdt')->insert([ //buat baris baru pada mscustomerdt untuk mencatat perubahan alamat
+                'headerid' => (int) $customerid, // ID customer yang terpilih. penghubung logis ke mscustomer
+                'address' => $alamat, 
                 'createdby' => $userId,
                 'updatedby' => $userId
             ]);
@@ -192,7 +201,7 @@ class Customer extends BaseController
                 throw new Exception('Alamat baru gagal dicatat.');
             }
 
-            $updated = $this->customerModel->edit([
+            $updated = $this->customerModel->edit([ //upd alamat di tabel mscustomer jika pencatatan mscustomerdt berhasil
                 'address' => $alamat,
                 'updateddate' => date('Y-m-d H:i:s'),
                 'updatedby' => $userId
@@ -206,17 +215,17 @@ class Customer extends BaseController
                 'pesan' => 'Alamat customer berhasil diperbarui dan dicatat.',
                 'csrfToken' => csrf_hash()
             ];
-            $this->db->transCommit();
+            $this->db->transCommit(); //jika operasi berhasil maka ini dijalankan
         } catch (Exception $e) {
             $res = [
                 'sukses' => '0',
                 'pesan' => $e->getMessage(),
                 'csrfToken' => csrf_hash()
             ];
-            $this->db->transRollback();
+            $this->db->transRollback(); //jika operasi gagal
         }
-        $this->db->transComplete();
-        echo json_encode($res);
+        $this->db->transComplete(); //menyelesaikan status transaksi
+        echo json_encode($res); //kirim respon json. sopo iku jason
     }
 
     public function addData()
